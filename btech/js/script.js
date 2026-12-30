@@ -23,7 +23,7 @@
     let ignoreScrollUntil = 0;
 
     // cards wali branches hi dropdown me
-    $$('.branch-btn').forEach(btn => branch.add(new Option(btn.dataset.branch)));
+    // $$('.branch-btn').forEach(btn => branch.add(new Option(btn.dataset.branch)));
 
     function isInHero() {
         return window.scrollY <= SCROLL_LIMIT;
@@ -126,9 +126,9 @@
         }
     });
 
-    form.elements.mobile.addEventListener('input', e => {
-        e.target.value = e.target.value.replace(/\D/g, '');
-    });
+    // form.elements.mobile.addEventListener('input', e => {
+    //     e.target.value = e.target.value.replace(/\D/g, '');
+    // });
 
     form.addEventListener('submit', async e => {
         e.preventDefault();
