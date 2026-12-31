@@ -1,53 +1,61 @@
 (() => {
     'use strict';
+    if (window.__riteeLoaded) return;   // file do baar load ho to double submit na ho
+    window.__riteeLoaded = true;
 
-    const FORM_ENDPOINT = '';   // apna CRM / PHP / API URL yahan daalein
+    /* ========== CONFIG ========== */
     const SCROLL_LIMIT = 60;    // desktop: itne px scroll par form close ho jayega
+    const API_URL = 'https://ritcrm.bloombyte.io/api/enquiry/create_application/';
+    const API_KEY = 'CRMAdmin';
+    const SECRET_KEY = '7#Ea92HR7t34Y15*9#2%62s';
+    const THANK_YOU_URL = './thank-you/';
 
     const $ = selector => document.querySelector(selector);
     const $$ = selector => document.querySelectorAll(selector);
     const desktop = matchMedia('(min-width: 992px)');
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    /* ========== ENQUIRY FORM ========== */
+    /* ========== UTM ========== */
+    const UTM_MAP = { UTMSource: 'utm_source', UTMMedium: 'utm_medium', UTMCampaign: 'utm_campaign', UTMGCLID: 'gclid' };
+    const params = new URLSearchParams(location.search);
+    let utm = {};
+    try { utm = JSON.parse(sessionStorage.getItem('utm')) || {}; } catch { }
+    if (Object.values(UTM_MAP).some(p => params.has(p))) {
+        utm = {};
+        Object.entries(UTM_MAP).forEach(([key, p]) => { utm[key] = params.get(p) || ''; });
+        try { sessionStorage.setItem('utm', JSON.stringify(utm)); } catch { }
+    }
+
+    /* ========== FORM PANEL ========== */
     const panel = $('#enquiryPanel');
     const tab = $('#formTab');
     const form = $('#enquiryForm');
     const status = $('#formStatus');
-    const branch = form.elements.branch;
+    const course = form.elements.courseID;
 
     let open = false;
-    let manualClose = false;    // user ne #formClose / Escape se band kiya ho
-    let leftHeroOnce = false;   // hero se bahar jaakar wapas aane par reset ke liye
+    let manualClose = false;
+    let leftHeroOnce = false;
     let lastScrollY = window.scrollY;
     let ignoreScrollUntil = 0;
 
-    // cards wali branches hi dropdown me
-    // $$('.branch-btn').forEach(btn => branch.add(new Option(btn.dataset.branch)));
-
-    function isInHero() {
-        return window.scrollY <= SCROLL_LIMIT;
-    }
+    const isInHero = () => window.scrollY <= SCROLL_LIMIT;
 
     function render() {
         const show = open && desktop.matches;
         panel.classList.toggle('is-open', show);
-        panel.inert = desktop.matches && !open;   // mobile par form hamesha page me
+        panel.inert = desktop.matches && !open;
         tab.setAttribute('aria-expanded', String(show));
     }
 
     function setOpen(value, { manual = false } = {}) {
-        if (!value && panel.contains(document.activeElement)) {
-            document.activeElement.blur();
-        }
+        if (!value && panel.contains(document.activeElement)) document.activeElement.blur();
         open = value;
-
         if (manual) {
             manualClose = !value;
             if (value) {
                 leftHeroOnce = false;
                 lastScrollY = window.scrollY;
-                // button click / focus ke waqt browser ke auto-scroll se turant band na ho
                 ignoreScrollUntil = performance.now() + 250;
             }
         }
@@ -56,29 +64,20 @@
 
     function onScroll() {
         if (!desktop.matches) return;
-
         const currentY = window.scrollY;
         const deltaY = Math.abs(currentY - lastScrollY);
         lastScrollY = currentY;
-
         if (performance.now() < ignoreScrollUntil) return;
 
-        const atHero = isInHero();
-
-        // Kisi bhi button se open hua ho ya hero ke bahar ho: scroll hote hi close
-        if (!atHero) {
+        if (!isInHero()) {
             leftHeroOnce = true;
             if (open) setOpen(false);
             return;
         }
-
-        // Hero section ke andar: agar user ne actual scroll kiya hai aur form khula hai, to close
         if (open && deltaY > 2 && !manualClose) {
             setOpen(false);
             return;
         }
-
-        // Hero section mein bahar se wapas aaye: manual close reset karke open karo
         if (leftHeroOnce) {
             manualClose = false;
             leftHeroOnce = false;
@@ -93,7 +92,6 @@
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape' && open) setOpen(false, { manual: true });
     });
-
     window.addEventListener('scroll', onScroll, { passive: true });
     desktop.addEventListener('change', () => {
         lastScrollY = window.scrollY;
@@ -101,23 +99,22 @@
         onScroll();
     });
 
-    // Initial state: desktop hero par open
-    if (desktop.matches && isInHero()) {
-        open = true;
-    }
+    if (desktop.matches && isInHero()) open = true;
     render();
     setTimeout(() => {
         lastScrollY = window.scrollY;
         onScroll();
     }, 700);
 
-    // Explore Programmes, Book a Campus Visit, Apply for this branch, Counsellor
+    // CTA buttons aur branch cards
     document.addEventListener('click', e => {
         const trigger = e.target.closest('[data-open-form], [data-branch]');
         if (!trigger) return;
         e.preventDefault();
-        if (trigger.dataset.branch) branch.value = trigger.dataset.branch;
-
+        if (trigger.dataset.branch) {
+            const match = [...course.options].find(o => o.dataset.card === trigger.dataset.branch);
+            course.value = match ? match.value : '';
+        }
         if (desktop.matches) {
             setOpen(true, { manual: true });
             form.elements.name.focus({ preventScroll: true });
@@ -126,32 +123,61 @@
         }
     });
 
-    // form.elements.mobile.addEventListener('input', e => {
-    //     e.target.value = e.target.value.replace(/\D/g, '');
-    // });
+    /* ========== SUBMIT ========== */
+    form.elements.mobileNumber.addEventListener('input', e => {
+        e.target.value = e.target.value.replace(/\D/g, '');
+    });
 
+    let sending = false;
     form.addEventListener('submit', async e => {
         e.preventDefault();
+        if (sending) return;
         status.textContent = '';
+        ['name', 'fatherName', 'emailID'].forEach(n => { form.elements[n].value = form.elements[n].value.trim(); });
         form.classList.add('was-validated');
         if (!form.checkValidity()) return;
 
-        if (!FORM_ENDPOINT) {
-            status.textContent = 'Online enquiry is not available yet. Please call us.';
-            return;
-        }
+        const { website, ...fields } = Object.fromEntries(new FormData(form));
+        if (website) return;   // spam bot
+
+        const data = {
+            ...fields,
+            courseID: Number(fields.courseID),
+            stateID: Number(fields.stateID),
+            country: 'INDIA',
+            countryCode: '91',
+            leadSourceID: 5,
+            UTMSource: '', UTMMedium: '', UTMCampaign: '', UTMGCLID: '',
+            ...utm
+        };
+        console.log('[Enquiry] bhej rahe hain:', data);
+        const body = { apiKey: API_KEY, secretKey: SECRET_KEY, ...data };
 
         const button = form.querySelector('[type="submit"]');
+        sending = true;
         button.disabled = true;
+        status.textContent = 'Submitting...';
         try {
-            const response = await fetch(FORM_ENDPOINT, { method: 'POST', body: new FormData(form) });
-            if (!response.ok) throw new Error(response.status);
+            const response = await fetch(API_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            });
+            const result = await response.json();
+            console.log('[Enquiry] response:', response.status, result);
+            if (!response.ok || !result.success) throw new Error(result.message);
+
+            window.dataLayer = window.dataLayer || [];
+            window.dataLayer.push({ event: 'enquiry_submitted', courseID: data.courseID });
+            const query = new URLSearchParams({ name: data.name, phone: data.mobileNumber, email: data.emailID });
             form.reset();
             form.classList.remove('was-validated');
-            status.textContent = 'Thank you! We will contact you soon.';
-        } catch {
-            status.textContent = 'Something went wrong. Please try again.';
+            location.assign(`${THANK_YOU_URL}?${query}`);
+        } catch (err) {
+            console.error('[Enquiry] fail:', err);
+            status.textContent = 'Could not submit. Please try again or call us.';
         } finally {
+            sending = false;
             button.disabled = false;
         }
     });
@@ -159,13 +185,11 @@
     /* ========== SWIPER ========== */
     if (window.Swiper) {
         const autoplay = options => (reduceMotion ? false : { disableOnInteraction: false, ...options });
-
-        // lagatar chalne wale marquee: [selector, speed, mobile gap, desktop gap]
         [['.tickerSwiper', 4000, 20, 32], ['.logoSwiper', 3000, 10, 16], ['.gallerySwiper', 6000, 10, 16]]
             .forEach(([selector, speed, gap, desktopGap]) => {
                 $$(selector).forEach(el => {
                     const track = el.querySelector('.swiper-wrapper');
-                    track.innerHTML = track.innerHTML.repeat(3);   // loop me gap na aaye
+                    track.innerHTML = track.innerHTML.repeat(3);
                     new Swiper(el, {
                         slidesPerView: 'auto',
                         spaceBetween: gap,
@@ -210,12 +234,9 @@
         entries.filter(entry => entry.isIntersecting).forEach(({ target }, index) => {
             observer.unobserve(target);
             if (target.dataset.count) return countUp(target);
-
-            const delay = Math.min(index, 5) * 100;   // ek saath dikhne wale ek-ek karke
+            const delay = Math.min(index, 5) * 100;
             target.style.transitionDelay = `${delay}ms`;
             target.classList.add('in');
-
-            // animation ke baad class hata do, taaki hover effects apne aap chalein
             setTimeout(() => {
                 target.classList.remove('will-anim', 'in');
                 target.style.transitionDelay = '';
