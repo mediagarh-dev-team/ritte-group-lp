@@ -5,17 +5,23 @@
 
     /* ========== CONFIG ========== */
     const SCROLL_LIMIT = 60;    // desktop: itne px scroll par form close ho jayega
-    const API_URL = 'https://ritcrm.bloombyte.io/api/enquiry/create_application/';
-    const API_KEY = 'CRMAdmin';
-    const SECRET_KEY = '7#Ea92HR7t34Y15*9#2%62s';
+
+    /* ---- CRM API (commented out — Google Sheet se connect hai abhi) ----
+    const API_URL      = 'https://ritcrm.bloombyte.io/api/enquiry/create_application/';
+    const API_KEY      = 'CRMAdmin';
+    const SECRET_KEY   = '7#Ea92HR7t34Y15*9#2%62s';
     const THANK_YOU_URL = './thank-you/';
+    -------------------------------------------------------------------- */
+
+    /* ---- Google Sheet config ---- */
+    const SHEET_URL = 'https://script.google.com/macros/s/AKfycbzbSuKN5XGpC7wGILnf8D5xQOnmaMbIXAZFrtt8QiBFtEo7LMtVqeKrCzbd7PAT4JFhiA/exec';
 
     const $ = selector => document.querySelector(selector);
     const $$ = selector => document.querySelectorAll(selector);
     const desktop = matchMedia('(min-width: 992px)');
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    /* ========== UTM ========== */
+    /* ========== UTM (CRM ke liye tha — commented out) ==========
     const UTM_MAP = { UTMSource: 'utm_source', UTMMedium: 'utm_medium', UTMCampaign: 'utm_campaign', UTMGCLID: 'gclid' };
     const params = new URLSearchParams(location.search);
     let utm = {};
@@ -25,6 +31,7 @@
         Object.entries(UTM_MAP).forEach(([key, p]) => { utm[key] = params.get(p) || ''; });
         try { sessionStorage.setItem('utm', JSON.stringify(utm)); } catch { }
     }
+    ============================================================ */
 
     /* ========== FORM PANEL ========== */
     const panel = $('#enquiryPanel');
@@ -112,8 +119,11 @@
         if (!trigger) return;
         e.preventDefault();
         if (trigger.dataset.branch) {
-            const match = [...course.options].find(o => o.dataset.card === trigger.dataset.branch);
-            course.value = match ? match.value : '';
+            const programme = form.elements.programme;
+            if (programme) {
+                const match = [...programme.options].find(o => o.textContent.trim().includes(trigger.dataset.branch));
+                programme.value = match ? match.value : '';
+            }
         }
         if (desktop.matches) {
             setOpen(true, { manual: true });
@@ -124,55 +134,80 @@
     });
 
     /* ========== SUBMIT ========== */
+    if (form.elements.phone) {
+        form.elements.phone.addEventListener('input', e => {
+            e.target.value = e.target.value.replace(/\D/g, '');
+        });
+    }
+
+    /* ---- CRM submit (commented out) ----
     form.elements.mobileNumber.addEventListener('input', e => {
         e.target.value = e.target.value.replace(/\D/g, '');
     });
+    ---- END CRM submit ---- */
 
     let sending = false;
     form.addEventListener('submit', async e => {
         e.preventDefault();
         if (sending) return;
         status.textContent = '';
-        ['name', 'fatherName', 'emailID'].forEach(n => { form.elements[n].value = form.elements[n].value.trim(); });
+        ['name', 'email'].forEach(n => { if (form.elements[n]) form.elements[n].value = form.elements[n].value.trim(); });
         form.classList.add('was-validated');
         if (!form.checkValidity()) return;
 
         const { website, ...fields } = Object.fromEntries(new FormData(form));
         if (website) return;   // spam bot
 
-        const data = {
-            ...fields,
-            courseID: Number(fields.courseID),
-            stateID: Number(fields.stateID),
-            country: 'INDIA',
-            countryCode: '91',
-            leadSourceID: 5,
-            UTMSource: '', UTMMedium: '', UTMCampaign: '', UTMGCLID: '',
-            ...utm
-        };
-        console.log('[Enquiry] bhej rahe hain:', data);
-        const body = { apiKey: API_KEY, secretKey: SECRET_KEY, ...data };
-
         const button = form.querySelector('[type="submit"]');
         sending = true;
         button.disabled = true;
         status.textContent = 'Submitting...';
-        try {
-            const response = await fetch(API_URL, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(body)
-            });
-            const result = await response.json();
-            console.log('[Enquiry] response:', response.status, result);
-            if (!response.ok || !result.success) throw new Error(result.message);
 
-            window.dataLayer = window.dataLayer || [];
-            window.dataLayer.push({ event: 'enquiry_submitted', courseID: data.courseID });
-            const query = new URLSearchParams({ name: data.name, phone: data.mobileNumber, email: data.emailID });
+        const payload = {
+            name: fields.name || '',
+            phone: fields.phone || '',
+            email: fields.email || '',
+            city: fields.city || '',
+            course: fields.course || 'B.Tech',
+            programme: fields.programme || '',
+            pageUrl: window.location.href,
+            date: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+            leadType: 'btech',
+        };
+
+        /* ---- CRM fetch (commented out) ----
+        const data = {
+            ...fields,
+            courseID: Number(fields.courseID),
+            stateID: Number(fields.stateID),
+            country: 'INDIA', countryCode: '91', leadSourceID: 5,
+            UTMSource: '', UTMMedium: '', UTMCampaign: '', UTMGCLID: '',
+            ...utm
+        };
+        const body = { apiKey: API_KEY, secretKey: SECRET_KEY, ...data };
+        const response = await fetch(API_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.message);
+        window.dataLayer = window.dataLayer || [];
+        window.dataLayer.push({ event: 'enquiry_submitted', courseID: data.courseID });
+        const query = new URLSearchParams({ name: data.name, phone: data.mobileNumber, email: data.emailID });
+        location.assign(`${THANK_YOU_URL}?${query}`);
+        ---- END CRM fetch ---- */
+
+        try {
+            fetch(SHEET_URL, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
             form.reset();
             form.classList.remove('was-validated');
-            location.assign(`${THANK_YOU_URL}?${query}`);
+            window.location.href =
+                'https://admission.riteegroup.in/thank-you' +
+                '?name=' + encodeURIComponent(payload.name) +
+                '&phone=' + encodeURIComponent(payload.phone) +
+                '&email=' + encodeURIComponent(payload.email);
         } catch (err) {
             console.error('[Enquiry] fail:', err);
             status.textContent = 'Could not submit. Please try again or call us.';
